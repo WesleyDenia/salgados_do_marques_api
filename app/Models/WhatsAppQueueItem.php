@@ -15,6 +15,8 @@ class WhatsAppQueueItem extends Model
 
     public const TYPE_ORDER_PLACED = 'order_placed';
 
+    public const TYPE_ORDER_READY = 'order_ready';
+
     public const TYPE_URBAN_CAMPAIGN_COUPON = 'urban_campaign_coupon';
 
     public const DIRECTION_OUTBOUND = 'outbound';

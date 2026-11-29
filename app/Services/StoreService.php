@@ -86,6 +86,11 @@ class StoreService
         if (array_key_exists('webhook', $data)) {
             $data['webhook'] = filled($data['webhook']) ? trim($data['webhook']) : null;
         }
+        if (array_key_exists('ready_order_message', $data)) {
+            $data['ready_order_message'] = filled($data['ready_order_message'])
+                ? trim($data['ready_order_message'])
+                : null;
+        }
         $data['pickup_weekly_schedule'] = $this->normalizeWeeklySchedule($data['pickup_weekly_schedule'] ?? null);
         $data['pickup_date_exceptions'] = $this->normalizeDateExceptions($data['pickup_date_exceptions'] ?? null);
 
@@ -173,7 +178,7 @@ class StoreService
         $dayKey = strtolower($date->englishDayOfWeek);
         $window = $schedule[$dayKey] ?? null;
 
-        if (!is_array($window) || ($window['is_open'] ?? false) !== true) {
+        if (! is_array($window) || ($window['is_open'] ?? false) !== true) {
             return null;
         }
 
@@ -187,8 +192,7 @@ class StoreService
         Carbon $scheduled,
         array $settings,
         bool $allowOutsideOperatingHours = false
-    ): void
-    {
+    ): void {
         $timezone = $settings['timezone'] ?? 'Europe/Lisbon';
         $scheduled = $scheduled->copy()->timezone($timezone);
         $now = Carbon::now($timezone);
@@ -200,7 +204,7 @@ class StoreService
             ]);
         }
 
-        if (!$this->isEligibleForPickup($store)) {
+        if (! $this->isEligibleForPickup($store)) {
             throw ValidationException::withMessages([
                 'store_id' => 'Esta loja não está disponível para retirada no momento.',
             ]);
@@ -214,8 +218,8 @@ class StoreService
             ]);
         }
 
-        $start = Carbon::createFromFormat('Y-m-d H:i', $scheduled->format('Y-m-d') . ' ' . $window['start_time'], $timezone);
-        $end = Carbon::createFromFormat('Y-m-d H:i', $scheduled->format('Y-m-d') . ' ' . $window['end_time'], $timezone);
+        $start = Carbon::createFromFormat('Y-m-d H:i', $scheduled->format('Y-m-d').' '.$window['start_time'], $timezone);
+        $end = Carbon::createFromFormat('Y-m-d H:i', $scheduled->format('Y-m-d').' '.$window['end_time'], $timezone);
 
         if (! $allowOutsideOperatingHours && ($scheduled->lessThan($start) || $scheduled->greaterThan($end))) {
             throw ValidationException::withMessages([
@@ -247,7 +251,7 @@ class StoreService
     public function availablePickupHours(Store $store, Carbon $date, array $settings, ?Carbon $now = null): array
     {
         return collect($this->availablePickupMinuteOptions($store, $date, $settings, $now))
-            ->map(fn (string $slot): string => substr($slot, 0, 2) . ':00')
+            ->map(fn (string $slot): string => substr($slot, 0, 2).':00')
             ->unique()
             ->values()
             ->all();
@@ -255,7 +259,7 @@ class StoreService
 
     public function availablePickupMinutes(Store $store, Carbon $date, string $hour, array $settings, ?Carbon $now = null): array
     {
-        $hourPrefix = substr($this->normalizeTime($hour) ?? $hour, 0, 2) . ':';
+        $hourPrefix = substr($this->normalizeTime($hour) ?? $hour, 0, 2).':';
 
         return collect($this->availablePickupMinuteOptions($store, $date, $settings, $now))
             ->filter(fn (string $slot): bool => str_starts_with($slot, $hourPrefix))
@@ -276,14 +280,14 @@ class StoreService
         foreach (self::DAY_KEYS as $day) {
             $window = $schedule[$day] ?? null;
 
-            if (!is_array($window)) {
+            if (! is_array($window)) {
                 return false;
             }
 
             if (($window['is_open'] ?? false) === true) {
                 $hasOpenDay = true;
 
-                if (!$this->isValidWindow($window['start_time'] ?? null, $window['end_time'] ?? null)) {
+                if (! $this->isValidWindow($window['start_time'] ?? null, $window['end_time'] ?? null)) {
                     return false;
                 }
             }
@@ -310,7 +314,7 @@ class StoreService
 
     protected function availablePickupMinuteOptions(Store $store, Carbon $date, array $settings, ?Carbon $now = null): array
     {
-        if (!$this->isEligibleForPickup($store)) {
+        if (! $this->isEligibleForPickup($store)) {
             return [];
         }
 
@@ -325,7 +329,7 @@ class StoreService
         $startTime = $this->normalizeTime($window['start_time'] ?? null);
         $endTime = $this->normalizeTime($window['end_time'] ?? null);
 
-        if (!$this->isValidWindow($startTime, $endTime)) {
+        if (! $this->isValidWindow($startTime, $endTime)) {
             return [];
         }
 

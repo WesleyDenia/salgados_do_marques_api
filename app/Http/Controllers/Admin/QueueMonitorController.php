@@ -9,6 +9,7 @@ use App\Http\Requests\Admin\UpdateErpSyncTaskStatusRequest;
 use App\Jobs\CreateVendusDiscountCardJob;
 use App\Jobs\ProcessVendusDiscountCardImportJob;
 use App\Jobs\SendOrderPlacedWhatsAppJob;
+use App\Jobs\SendOrderReadyWhatsAppJob;
 use App\Jobs\SendUrbanCampaignCouponWhatsAppJob;
 use App\Jobs\SendWhatsAppOtpJob;
 use App\Jobs\SyncCustomerToErpJob;
@@ -54,6 +55,7 @@ class QueueMonitorController extends Controller
         $whatsappSentTypeOptions = [
             WhatsAppQueueItem::TYPE_OTP => 'OTP',
             WhatsAppQueueItem::TYPE_ORDER_PLACED => 'Pedido',
+            WhatsAppQueueItem::TYPE_ORDER_READY => 'Encomenda pronta',
             WhatsAppQueueItem::TYPE_URBAN_CAMPAIGN_COUPON => 'Cupom Campanha Urbana',
         ];
         $whatsappStatusOptions = [
@@ -362,7 +364,7 @@ class QueueMonitorController extends Controller
             return back()->with('status', 'Mensagens recebidas ainda não possuem reprocessamento automático.');
         }
 
-        if (! in_array($item->type, [WhatsAppQueueItem::TYPE_OTP, WhatsAppQueueItem::TYPE_ORDER_PLACED, WhatsAppQueueItem::TYPE_URBAN_CAMPAIGN_COUPON], true)) {
+        if (! in_array($item->type, [WhatsAppQueueItem::TYPE_OTP, WhatsAppQueueItem::TYPE_ORDER_PLACED, WhatsAppQueueItem::TYPE_ORDER_READY, WhatsAppQueueItem::TYPE_URBAN_CAMPAIGN_COUPON], true)) {
             return back()->with('status', 'Este tipo de mensagem WhatsApp ainda não suporta reprocessamento.');
         }
 
@@ -372,6 +374,8 @@ class QueueMonitorController extends Controller
             SendWhatsAppOtpJob::dispatch($item->id)->onQueue('notifications');
         } elseif ($item->type === WhatsAppQueueItem::TYPE_ORDER_PLACED) {
             SendOrderPlacedWhatsAppJob::dispatch($item->id)->onQueue('notifications');
+        } elseif ($item->type === WhatsAppQueueItem::TYPE_ORDER_READY) {
+            SendOrderReadyWhatsAppJob::dispatch($item->id)->onQueue('notifications');
         } elseif ($item->type === WhatsAppQueueItem::TYPE_URBAN_CAMPAIGN_COUPON) {
             SendUrbanCampaignCouponWhatsAppJob::dispatch($item->id)->onQueue('notifications');
         }

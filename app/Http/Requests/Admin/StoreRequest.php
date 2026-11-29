@@ -39,6 +39,7 @@ class StoreRequest extends FormRequest
             'longitude' => ['required', 'numeric', 'between:-180,180'],
             'phone' => ['nullable', 'string', 'max:30'],
             'webhook' => ['nullable', 'string', 'max:2048'],
+            'ready_order_message' => ['nullable', 'string'],
             'type' => ['required', Rule::in(['principal', 'revenda'])],
             'is_active' => ['nullable', 'boolean'],
             'accepts_orders' => ['nullable', 'boolean'],
@@ -75,9 +76,9 @@ class StoreRequest extends FormRequest
 
             foreach ($exceptions as $index => $exception) {
                 $date = $exception['date'] ?? null;
-                $hasTimes = !empty($exception['start_time']) || !empty($exception['end_time']);
+                $hasTimes = ! empty($exception['start_time']) || ! empty($exception['end_time']);
 
-                if (($date === null || $date === '') && !$hasTimes) {
+                if (($date === null || $date === '') && ! $hasTimes) {
                     continue;
                 }
 
@@ -86,6 +87,7 @@ class StoreRequest extends FormRequest
                         "pickup_date_exceptions.{$index}.date",
                         'Informe a data da exceção.'
                     );
+
                     continue;
                 }
 
@@ -104,7 +106,7 @@ class StoreRequest extends FormRequest
 
     protected function validateWindow($validator, string $path, mixed $window): void
     {
-        if (!is_array($window)) {
+        if (! is_array($window)) {
             return;
         }
 
@@ -113,11 +115,11 @@ class StoreRequest extends FormRequest
         $endTime = $window['end_time'] ?? null;
 
         if ($isOpen) {
-            if (!$startTime) {
+            if (! $startTime) {
                 $validator->errors()->add("{$path}.start_time", 'Informe a hora inicial quando o dia estiver aberto.');
             }
 
-            if (!$endTime) {
+            if (! $endTime) {
                 $validator->errors()->add("{$path}.end_time", 'Informe a hora final quando o dia estiver aberto.');
             }
 

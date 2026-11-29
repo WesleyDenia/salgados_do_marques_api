@@ -83,6 +83,20 @@
       @enderror
     </div>
 
+    <div class="form-group" style="grid-column:1/-1;">
+      <label for="ready_order_message">Mensagem Encomenda Pronta</label>
+      <textarea
+        id="ready_order_message"
+        name="ready_order_message"
+        rows="5"
+        placeholder="Olá! A sua encomenda está pronta para levantamento."
+      >{{ old('ready_order_message', $store->ready_order_message) }}</textarea>
+      <small style="color:#6b7280;">Enviada ao cliente quando a encomenda fica pronta. Antes do horário de entrega, o envio é agendado para esse horário.</small>
+      @error('ready_order_message')
+        <span class="alert alert-error">{{ $message }}</span>
+      @enderror
+    </div>
+
     <div class="form-group">
       <label for="city">Cidade *</label>
       <input

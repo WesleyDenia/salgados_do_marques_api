@@ -15,6 +15,7 @@ class Store extends Model
         'longitude',
         'phone',
         'webhook',
+        'ready_order_message',
         'type',
         'is_active',
         'accepts_orders',

@@ -44,6 +44,23 @@ class StorePickupScheduleAdminTest extends TestCase
         ]);
     }
 
+    public function test_admin_can_store_the_ready_order_message(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $message = "Olá! A sua encomenda está pronta.\nPode levantá-la quando desejar.";
+
+        $response = $this->actingAs($admin)->post(route('admin.stores.store'), $this->storePayload([
+            'ready_order_message' => $message,
+        ]));
+
+        $response->assertRedirect(route('admin.stores.index'));
+
+        $this->assertDatabaseHas('stores', [
+            'name' => 'Loja Agenda Admin',
+            'ready_order_message' => $message,
+        ]);
+    }
+
     public function test_admin_cannot_submit_duplicate_exception_dates(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);

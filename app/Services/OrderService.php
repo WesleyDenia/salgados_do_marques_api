@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Jobs\SendOrderPlacedWhatsAppJob;
+use App\Jobs\SendOrderReadyWhatsAppJob;
 use App\Models\Flavor;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -651,7 +652,7 @@ class OrderService
             return $this->repository->findForAdmin($order);
         }
 
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($order, $newStatus) {
+        $updatedOrder = \Illuminate\Support\Facades\DB::transaction(function () use ($order, $newStatus) {
             // If the new status consumes capacity and the old one didn't, we must check capacity.
             $consumingStatuses = PlanningSlotCapacityService::CAPACITY_CONSUMING_STATUSES;
             $willConsume = in_array($newStatus, $consumingStatuses, true);
@@ -690,6 +691,70 @@ class OrderService
                 $this->calculateChanges($before, $after)
             ));
         });
+
+        if ($newStatus === 'ready') {
+            $this->enqueueReadyOrderMessage($updatedOrder);
+        }
+
+        return $updatedOrder;
+    }
+
+    protected function enqueueReadyOrderMessage(Order $order): void
+    {
+        $order->loadMissing(['store', 'user']);
+
+        $message = trim((string) $order->store?->ready_order_message);
+
+        if ($message === '') {
+            return;
+        }
+
+        $recipient = $this->normalizeCustomerWhatsAppRecipient(
+            (string) ($order->customerContactForDisplay() ?? '')
+        );
+
+        if ($recipient === null) {
+            Log::warning('[OrderService] Mensagem de encomenda pronta não enviada: contacto do cliente indisponível.', [
+                'order_id' => $order->id,
+            ]);
+
+            return;
+        }
+
+        $existing = $this->whatsAppQueue->findOutboundByEntity(
+            WhatsAppQueueItem::TYPE_ORDER_READY,
+            'order',
+            $order->id
+        );
+
+        if ($existing !== null) {
+            return;
+        }
+
+        $timezone = $this->orderSettings()['timezone'];
+        $scheduledAt = $order->scheduledAtForDisplay($timezone);
+        $deliveryAt = $scheduledAt !== null && $scheduledAt->greaterThan(Carbon::now($timezone))
+            ? $scheduledAt->copy()->utc()
+            : null;
+
+        $queueItem = $this->whatsAppQueue->enqueue([
+            'type' => WhatsAppQueueItem::TYPE_ORDER_READY,
+            'entity_type' => 'order',
+            'entity_id' => $order->id,
+            'recipient_name' => $order->customerNameForDisplay(),
+            'phone' => $recipient,
+            'message' => $message,
+            'payload' => $deliveryAt === null ? null : [
+                'delivery_at' => $deliveryAt->toIso8601String(),
+            ],
+        ]);
+
+        $dispatch = SendOrderReadyWhatsAppJob::dispatch($queueItem->id)
+            ->onQueue('notifications');
+
+        if ($deliveryAt !== null) {
+            $dispatch->delay($deliveryAt);
+        }
     }
 
     public function updateForAdmin(Order $order, array $data): Order

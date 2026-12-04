@@ -893,12 +893,11 @@ class OrderService
         }
 
         $requestedUnits = (int) ($data['requested_units'] ?? 0);
-        $this->assertValidPartialWithdrawalUnits($requestedUnits);
         $allocationPlan = $this->resolvePartialWithdrawalAllocationPlan($order, $data, $requestedUnits);
 
         $orderSettings = $this->orderSettings();
         $scheduled = $this->parseScheduledAt($data['scheduled_at'], $orderSettings['timezone']);
-        $store = $this->stores->findById((int) $order->store_id);
+        $store = $this->stores->findById((int) ($data['store_id'] ?? $order->store_id));
         $allowScheduleException = $this->shouldAllowScheduleExceptionForActor(Auth::user(), $data);
         $allowPreparationOverflow = $this->shouldAllowPreparationCapacityOverflowForActor(Auth::user(), $data);
 
@@ -920,12 +919,13 @@ class OrderService
             $allowScheduleException
         );
 
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($data, $order, $requestedUnits, $scheduled, $slot, $allocationPlan, $allowPreparationOverflow, $orderSettings) {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($data, $order, $store, $requestedUnits, $scheduled, $slot, $allocationPlan, $allowPreparationOverflow, $orderSettings) {
             $withdrawals = [];
 
             foreach ($allocationPlan as $allocation) {
                 $withdrawals[] = $order->partialWithdrawals()->create([
                     'parent_order_item_id' => $allocation['item']->id,
+                    'store_id' => $store->id,
                     'created_by' => Auth::id(),
                     'requested_units' => $allocation['requested_units'],
                     'flavor_ids' => $allocation['flavor_ids'] !== [] ? $allocation['flavor_ids'] : null,
@@ -940,7 +940,7 @@ class OrderService
             if ((bool) ($data['generate_child_order'] ?? true)) {
                 $generatedOrder = $this->repository->createWithItems(
                     $order->user_id,
-                    (int) $order->store_id,
+                    (int) $store->id,
                     $this->normalizeNullableText($order->customer_name),
                     $this->normalizeNullableText($order->customer_contact),
                     $order->payment_status,
@@ -977,6 +977,7 @@ class OrderService
                 'changes' => [
                     'partial_withdrawal' => [
                         'requested_units' => $requestedUnits,
+                        'store_id' => $store->id,
                         'allocations' => collect($allocationPlan)
                             ->map(fn (array $allocation): array => [
                                 'parent_order_item_id' => $allocation['item']->id,
@@ -2100,12 +2101,12 @@ class OrderService
         $originalUnits = max(1, $this->resolveOrderItemUnits($parentItem));
         $targetTotal = round(((float) $parentItem->total / $originalUnits) * $requestedUnits, 2);
 
-        if ($selectedFlavorIds === []) {
+        if ($selectedFlavorIds === [] || (int) ($parentItem->variant?->unit_count ?? 0) < 25) {
             return [
                 $this->buildDerivedWithdrawalLineItem(
                     $parentItem,
                     $requestedUnits,
-                    [],
+                    $selectedFlavorIds,
                     null,
                     $targetTotal
                 ),
@@ -2305,7 +2306,7 @@ class OrderService
             ->filter(function (OrderItem $item): bool {
                 $originalUnits = $this->resolveOrderItemUnits($item);
 
-                return $originalUnits >= 25 && $originalUnits % 25 === 0;
+                return $originalUnits > 0;
             })
             ->sum(function (OrderItem $item): int {
                 $originalUnits = $this->resolveOrderItemUnits($item);
@@ -2346,7 +2347,7 @@ class OrderService
 
             if (! $this->canItemWithdrawPartially($preferredItem)) {
                 throw ValidationException::withMessages([
-                    'parent_order_item_id' => 'O item selecionado não suporta retiradas parciais em blocos de 25 unidades.',
+                    'parent_order_item_id' => 'O item selecionado não suporta retiradas parciais.',
                 ]);
             }
         }
@@ -2357,6 +2358,16 @@ class OrderService
                 ->sortBy(fn (OrderItem $item): array => [$item->id === $preferredItem->id ? 0 : 1, $item->id])
                 ->values()
             : $this->resolveImplicitPartialWithdrawalItems($eligibleItems, $requestedUnits, $data['flavor_ids'] ?? []);
+
+        $referenceItem = $candidateItems->first();
+        $step = (int) ($referenceItem->variant?->unit_count ?? 0) >= 25
+            && $this->resolveRequiredWithdrawalFlavorCount($referenceItem, $requestedUnits) > 0 ? 25 : 1;
+
+        if ($requestedUnits < $step || $requestedUnits % $step !== 0) {
+            throw ValidationException::withMessages([
+                'requested_units' => 'A quantidade deve ser um múltiplo de '.$step.' unidades.',
+            ]);
+        }
 
         $totalRemainingUnits = (int) $candidateItems
             ->sum(fn (OrderItem $item): int => $this->remainingUnitsForOrderItem($item));
@@ -2377,14 +2388,14 @@ class OrderService
 
             $remainingUnits = $this->remainingUnitsForOrderItem($item);
 
-            if ($remainingUnits < 25) {
+            if ($remainingUnits < $step) {
                 continue;
             }
 
             $allocatedUnits = min($remainingUnits, $unitsLeft);
-            $allocatedUnits -= $allocatedUnits % 25;
+            $allocatedUnits -= $allocatedUnits % $step;
 
-            if ($allocatedUnits < 25) {
+            if ($allocatedUnits < $step) {
                 continue;
             }
 
@@ -2413,7 +2424,7 @@ class OrderService
 
         $originalUnits = $this->resolveOrderItemUnits($item);
 
-        return $originalUnits >= 25 && $originalUnits % 25 === 0;
+        return $originalUnits > 0;
     }
 
     protected function remainingUnitsForOrderItem(OrderItem $item): int

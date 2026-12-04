@@ -33,6 +33,7 @@ class OrderAdminController extends Controller
             'id' => $withdrawal->id,
             'parent_order_item_id' => $withdrawal->parent_order_item_id,
             'generated_order_id' => $withdrawal->generated_order_id,
+                        'store_id' => $withdrawal->store_id,
             'requested_units' => $withdrawal->requested_units,
             'flavor_ids' => $flavorIds->all(),
             'flavor_names' => $flavorIds

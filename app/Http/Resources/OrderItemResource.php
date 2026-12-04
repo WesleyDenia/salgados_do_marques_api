@@ -48,8 +48,7 @@ class OrderItemResource extends JsonResource
             'withdrawn_units' => $withdrawnUnits,
             'remaining_units' => $remainingUnits,
             'can_withdraw_partially' => $this->parent_order_item_id === null
-                && $originalUnits >= 25
-                && $originalUnits % 25 === 0,
+                && $remainingUnits > 0,
             'options' => array_merge($this->options ?? [], [
                 'flavor_names' => $flavorNames,
             ]),

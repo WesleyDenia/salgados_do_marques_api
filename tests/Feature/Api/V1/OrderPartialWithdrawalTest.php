@@ -79,6 +79,61 @@ class OrderPartialWithdrawalTest extends TestCase
         ]);
     }
 
+    public function test_individual_articles_can_be_withdrawn_at_another_store(): void
+    {
+        $this->setEditWindow();
+        $admin = User::factory()->create(['role' => 'admin']);
+        [$order, $item] = $this->makeParentOrder(quantity: 5);
+        $store = $this->createStore(['default_store' => false]);
+
+        $response = $this->actingAs($admin, 'sanctum')->postJson(
+            "/api/v1/admin/orders/{$order->id}/partial-withdrawals",
+            [
+                'parent_order_item_id' => $item->id,
+                'store_id' => $store->id,
+                'requested_units' => 2,
+                'scheduled_at' => '2026-07-20T18:00:00+01:00',
+                'generate_child_order' => true,
+            ],
+        );
+
+        $response->assertOk()
+            ->assertJsonPath('data.withdrawal.store_id', $store->id)
+            ->assertJsonPath('data.generated_order.store.id', $store->id)
+            ->assertJsonPath('data.generated_order.items.0.quantity', 2)
+            ->assertJsonPath('data.parent_order.items.0.remaining_units', 3)
+            ->assertJsonPath('data.parent_order.partial_withdrawals.0.store_id', $store->id);
+        $this->assertDatabaseHas('order_partial_withdrawals', [
+            'parent_order_item_id' => $item->id,
+            'store_id' => $store->id,
+            'requested_units' => 2,
+        ]);
+    }
+
+    public function test_store_is_recorded_without_a_generated_order(): void
+    {
+        $this->setEditWindow();
+        $admin = User::factory()->create(['role' => 'admin']);
+        [$order, $item] = $this->makeParentOrder(quantity: 5);
+        $store = $this->createStore(['default_store' => false]);
+
+        $this->actingAs($admin, 'sanctum')->postJson(
+            "/api/v1/admin/orders/{$order->id}/partial-withdrawals",
+            [
+                'parent_order_item_id' => $item->id,
+                'store_id' => $store->id,
+                'requested_units' => 1,
+                'scheduled_at' => '2026-07-20T18:00:00+01:00',
+                'generate_child_order' => false,
+            ],
+        )->assertOk()->assertJsonPath('data.parent_order.partial_withdrawals.0.store_id', $store->id);
+        $this->assertDatabaseHas('order_partial_withdrawals', [
+            'parent_order_item_id' => $item->id,
+            'store_id' => $store->id,
+            'generated_order_id' => null,
+        ]);
+    }
+
     public function test_admin_cannot_register_partial_withdrawals_above_remaining_balance(): void
     {
         $this->setEditWindow();

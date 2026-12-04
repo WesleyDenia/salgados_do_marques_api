@@ -17,6 +17,7 @@ class OrderPartialWithdrawal extends Model
 
     protected $fillable = [
         'parent_order_id',
+        'store_id',
         'parent_order_item_id',
         'generated_order_id',
         'created_by',

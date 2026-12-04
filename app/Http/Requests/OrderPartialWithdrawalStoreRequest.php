@@ -15,7 +15,8 @@ class OrderPartialWithdrawalStoreRequest extends FormRequest
     {
         return [
             'parent_order_item_id' => ['nullable', 'integer', 'exists:order_items,id'],
-            'requested_units' => ['required', 'integer', 'min:25'],
+            'requested_units' => ['required', 'integer', 'min:1'],
+            'store_id' => ['nullable', 'integer', 'exists:stores,id'],
             'flavor_ids' => ['nullable', 'array'],
             'flavor_ids.*' => ['integer', 'exists:flavors,id'],
             'scheduled_at' => ['required', 'date'],

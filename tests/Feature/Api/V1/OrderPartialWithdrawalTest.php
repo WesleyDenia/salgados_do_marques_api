@@ -24,6 +24,23 @@ class OrderPartialWithdrawalTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_partial_withdrawal_availability_simulates_without_creating_a_withdrawal(): void
+    {
+        $this->setEditWindow();
+        $admin = User::factory()->create(['role' => 'admin']);
+        [$order, $item, $store] = $this->makeParentOrder(quantity: 100);
+        $response = $this->actingAs($admin, 'sanctum')->postJson("/api/v1/admin/orders/{$order->id}/partial-withdrawals/availability", [
+            'store_id' => $store->id,
+            'date' => '2026-07-20',
+            'parent_order_item_id' => $item->id,
+            'requested_units' => 25,
+            'generate_child_order' => true,
+        ])->assertOk();
+        $this->assertContains('18:00', $response->json('data.times'));
+        $this->assertDatabaseCount('order_partial_withdrawals', 0);
+        $this->assertDatabaseCount('orders', 1);
+    }
+
     public function test_admin_can_register_a_partial_withdrawal_and_generate_a_child_order(): void
     {
         $this->setEditWindow();

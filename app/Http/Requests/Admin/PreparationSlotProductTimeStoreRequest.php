@@ -16,6 +16,7 @@ class PreparationSlotProductTimeStoreRequest extends FormRequest
     {
         return [
             'store_id' => ['required', 'integer', Rule::exists('stores', 'id')],
+            'allow_frying_limit_exception' => ['sometimes', 'boolean'],
             'operational_preparation_slot_id' => [
                 'required',
                 'integer',

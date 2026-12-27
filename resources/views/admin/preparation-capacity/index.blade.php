@@ -138,6 +138,7 @@
         <small style="display:block;margin-top:5px;color:#6b7280;">É incluído na primeira fritura e após 15 minutos sem fritar.</small>
       </div>
       <div class="modal-actions">
+        <label><input type="checkbox" name="allow_frying_limit_exception" value="1" /> Autorizar exceção para encomendas existentes</label>
         <button type="button" class="btn btn-secondary" data-close-modal="slot-modal">Cancelar</button>
         <button type="submit" class="btn btn-primary" id="slot-submit">Adicionar cuba</button>
       </div>
@@ -171,6 +172,7 @@
         </div>
       </div>
       <div class="modal-actions">
+        <label><input type="checkbox" name="allow_frying_limit_exception" value="1" /> Autorizar exceção para encomendas existentes</label>
         <button type="button" class="btn btn-secondary" data-close-modal="time-modal">Cancelar</button>
         <button type="submit" class="btn btn-primary">Guardar tempo</button>
       </div>

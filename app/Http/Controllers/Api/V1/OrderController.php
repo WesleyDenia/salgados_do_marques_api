@@ -74,6 +74,29 @@ class OrderController extends Controller
         ]);
     }
 
+    public function fryingAvailability(Request $request)
+    {
+        Gate::authorize('orders.create');
+        $data = $request->validate([
+            'store_id' => ['required', 'integer', 'exists:stores,id'],
+            'date' => ['required', 'date_format:Y-m-d'],
+            'order_id' => ['nullable', 'integer', 'exists:orders,id'],
+            'allow_schedule_exception' => ['sometimes', 'boolean'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
+            'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:999'],
+            'items.*.variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
+        ]);
+        if (isset($data['order_id']) && ! $request->user()->isStaff()) {
+            abort(403);
+        }
+        if (! $request->user()->isStaff()) {
+            $data['allow_schedule_exception'] = false;
+        }
+
+        return response()->json(['data' => $this->orders->fryingAvailability($data)]);
+    }
+
     public function index(Request $request)
     {
         $orders = $this->orders->listForUser($request->user()->id);

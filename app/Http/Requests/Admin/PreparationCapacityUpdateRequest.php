@@ -15,6 +15,7 @@ class PreparationCapacityUpdateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'allow_frying_limit_exception' => ['sometimes', 'boolean'],
             'slots' => ['required', 'array'],
             'slots.*.id' => ['nullable', 'integer', Rule::exists('operational_preparation_slots', 'id')],
             'slots.*.store_id' => ['nullable', 'integer', Rule::exists('stores', 'id')],

@@ -11,6 +11,7 @@ use App\Models\ProductPreparationSetting;
 use App\Models\Setting;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\FryingAdvanceLimitService;
 use App\Services\FryingPlanningService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -19,6 +20,55 @@ use Tests\TestCase;
 class FryingPlanningServiceTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_advance_limit_counts_heating_and_packaging_and_blocks_at_the_boundary(): void
+    {
+        Setting::create(['key' => 'FRYING_MAX_ADVANCE_MINUTES', 'value' => 28, 'type' => 'integer']);
+        $store = $this->makeStore('Loja limite');
+        $slot = $this->makeSlot($store, 'Cuba limite', 0, 10 * 60);
+        $product = $this->makeProductForSlot($slot, 10, 3 * 60);
+        $order = $this->makeOrder($store, User::factory()->create(), '2026-11-25 16:00', 'Cliente');
+        $this->addItem($order, $product, 10);
+
+        $service = app(FryingAdvanceLimitService::class);
+        $after = $service->snapshot('2026-11-25', $store);
+        $this->assertSame(28 * 60, $after[$order->id]);
+        $service->assertNotWorsened([], $after, true);
+        $service->assertNotWorsened($after, $after, false);
+
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $service->assertNotWorsened([], $after, false);
+    }
+
+    public function test_advance_limit_rejects_worsening_an_existing_exception(): void
+    {
+        Setting::create(['key' => 'FRYING_MAX_ADVANCE_MINUTES', 'value' => 90, 'type' => 'integer']);
+        $service = app(FryingAdvanceLimitService::class);
+
+        $service->assertNotWorsened([12 => 100 * 60], [12 => 100 * 60], false);
+        $service->assertNotWorsened([12 => 100 * 60], [12 => 95 * 60], false);
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $service->assertNotWorsened([12 => 100 * 60], [12 => 101 * 60], false);
+    }
+
+    public function test_it_can_simulate_rescheduling_without_changing_the_saved_order(): void
+    {
+        $store = $this->makeStore('Loja simulação');
+        $slot = $this->makeSlot($store, 'Cuba simulação');
+        $product = $this->makeProductForSlot($slot, 10, 3 * 60);
+        $order = $this->makeOrder($store, User::factory()->create(), '2026-11-25 16:00', 'Cliente');
+        $this->addItem($order, $product, 10);
+        $order->load(['items.variant', 'store', 'user']);
+        $candidate = clone $order;
+        $candidate->scheduled_at = Carbon::parse('2026-11-25 17:00', 'Europe/Lisbon')->utc();
+        $candidate->syncOriginalAttribute('scheduled_at');
+
+        $plan = app(FryingPlanningService::class)->forDateAndStore('2026-11-25', $store, $candidate, $order->id);
+
+        $this->assertSame(1, $plan['orders_count']);
+        $this->assertSame('16:42', $plan['slots'][0]['tasks'][0]['start_at']->format('H:i'));
+        $this->assertSame('16:00', $order->fresh()->scheduledAtForDisplay()->format('H:i'));
+    }
 
     public function test_it_uses_current_cubas_and_plans_each_one_backwards_without_overlaps(): void
     {

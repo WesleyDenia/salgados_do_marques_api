@@ -122,6 +122,12 @@ class OrderService
         }
 
         return \Illuminate\Support\Facades\DB::transaction(function () use ($actor, $data, $orderSettings, $pickupSchedule, $scheduled, $store, $tagIds, $allowScheduleException, $allowPreparationOverflow, $sendCustomerMessage) {
+            $limit = app(FryingAdvanceLimitService::class);
+            $date = $scheduled?->copy()->timezone($orderSettings['timezone'])->format('Y-m-d');
+            if ($date !== null) {
+                Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+            }
+            $beforeFrying = $date === null ? [] : $limit->snapshot($date, $store);
             $slot = null;
 
             if ($scheduled !== null) {
@@ -187,6 +193,7 @@ class OrderService
 
             if ($scheduled !== null) {
                 $this->preparationCapacities->allocateOrder($order, $allowPreparationOverflow);
+                $limit->assertNotWorsened($beforeFrying, $limit->snapshot($date, $store), $allowPreparationOverflow);
             }
             $order = $order->fresh(['items.variant', 'store', 'user', 'tags', 'preparationAllocations.preparationSlot']);
 
@@ -273,6 +280,130 @@ class OrderService
             'timezone' => $settings['timezone'],
             'dates' => $this->stores->availablePickupDates($store, $settings),
         ];
+    }
+
+    /** Simulate the submitted products for each pickup time without saving an order. */
+    public function fryingAvailability(array $data): array
+    {
+        $settings = $this->orderSettings();
+        $store = $this->findAvailableStore((int) $data['store_id']);
+        $date = Carbon::createFromFormat('Y-m-d', $data['date'], $settings['timezone'])->startOfDay();
+        $limit = app(FryingAdvanceLimitService::class);
+        $limitSeconds = ($data['skip_frying'] ?? false) ? 0 : $limit->limitSeconds();
+        $existing = isset($data['order_id']) ? Order::query()->findOrFail((int) $data['order_id']) : null;
+        $ignoredId = $existing && (int) $existing->store_id === (int) $store->id
+            && $existing->pickupDateForDisplay($settings['timezone']) === $date->format('Y-m-d') ? (int) $existing->id : null;
+        $context = app(FryingPlanningService::class)->simulationContext($date->format('Y-m-d'), $store);
+        $before = $limitSeconds === 0 ? [] : $limit->snapshot($date->format('Y-m-d'), $store, force: true, context: $context);
+        $minuteOptions = $this->stores->availablePickupSlots($store, $date, $settings);
+        $allowScheduleException = (bool) ($data['allow_schedule_exception'] ?? false);
+        $candidateTimes = $minuteOptions;
+        if ($allowScheduleException) {
+            $candidateTimes = [];
+            for ($minute = 0; $minute < 1440; $minute += 5) {
+                $candidateTimes[] = sprintf('%02d:%02d', intdiv($minute, 60), $minute % 60);
+            }
+        }
+        $consumedCapacity = $this->consumedCapacityForStoreDay($store->id, $date, $ignoredId);
+        $candidate = new Order(['store_id' => $store->id, 'status' => 'accepted', 'pickup_date' => $date->format('Y-m-d')]);
+        $candidate->id = $existing?->id ?? PHP_INT_MAX;
+        $candidate->setRelation('store', $store);
+        $candidate->setRelation('user', null);
+        $items = new \Illuminate\Database\Eloquent\Collection();
+        foreach ($data['items'] as $index => $input) {
+            $product = Product::query()->findOrFail($input['product_id']);
+            $variant = isset($input['variant_id']) ? ProductVariant::query()->findOrFail($input['variant_id']) : null;
+            if ($variant && (int) $variant->product_id !== (int) $product->id) {
+                throw ValidationException::withMessages(['items' => 'A opção selecionada não pertence ao artigo.']);
+            }
+            $item = new OrderItem(['product_id' => $product->id, 'name_snapshot' => $product->name, 'quantity' => $input['quantity'], 'options' => []]);
+            $item->id = $index + 1;
+            $item->setRelation('variant', $variant);
+            $items->push($item);
+        }
+        $candidate->setRelation('items', $items);
+        $fingerprint = [
+            'store' => $store->id,
+            'date' => $date->format('Y-m-d'),
+            'revision' => \Illuminate\Support\Facades\Cache::get('frying_availability_revision_'.$store->id.'_'.$date->format('Y-m-d'), 0),
+            'items' => $data['items'],
+            'candidate_units' => $items->map(fn (OrderItem $item) => $item->variant?->unit_count)->all(),
+            'ignored_order' => $ignoredId,
+            'candidate_id' => $candidate->id,
+            'limit' => $limitSeconds,
+            'settings' => $settings,
+            'packaging' => $this->settings->get('FRYING_PACKAGING_MINUTES', 15),
+            'cooling' => $this->settings->get('FRYING_COOLING_MINUTES', 15),
+            'rules' => $this->slotCapacities->getOperationalRules(),
+            'capacities' => $this->slotCapacities->getBaseCapacities(),
+            'minutes' => $minuteOptions,
+            'schedule_exception' => $allowScheduleException,
+            'consumed' => $consumedCapacity,
+            'orders' => $context['orders']->map(fn (Order $order) => [
+                $order->id, $order->status, $order->scheduled_at?->toIso8601String(), $order->pickupDateForDisplay($settings['timezone']),
+                $order->items->map(fn (OrderItem $item) => [$item->id, $item->product_id, $item->quantity, $item->variant?->unit_count, $item->options])->all(),
+            ])->all(),
+            'cubas' => $context['slots']->map(fn ($slot) => [
+                $slot->id, $slot->display_order, $slot->heating_time_seconds,
+                $slot->productSettings->map(fn ($setting) => [$setting->product_id, $setting->batch_size, $setting->preparation_time_seconds])->all(),
+            ])->all(),
+        ];
+        $cacheKey = 'frying_availability_'.hash('sha256', json_encode($fingerprint, JSON_THROW_ON_ERROR));
+        return \Illuminate\Support\Facades\Cache::remember($cacheKey, now()->addMinutes(10), function () use ($date, $store, $settings, $minuteOptions, $candidateTimes, $allowScheduleException, $consumedCapacity, $candidate, $limitSeconds, $limit, $before, $ignoredId, $context): array {
+            $available = [];
+            $exceptionTimes = [];
+            $reasonsBySlot = [];
+            foreach ($candidateTimes as $time) {
+                $scheduled = Carbon::createFromFormat('Y-m-d H:i', $date->format('Y-m-d').' '.$time, $settings['timezone']);
+                try {
+                    $slot = $this->resolveSlotFromSchedule($scheduled);
+                    $this->stores->validateScheduledPickup($store, $scheduled, $settings, $allowScheduleException);
+                    if (! array_key_exists($slot, $reasonsBySlot)) {
+                        $reasonsBySlot[$slot] = $this->slotCapacities->getSlotBlockReason($slot, $minuteOptions, $this->slotCapacities->slotWindow($slot) ?? [], (int) ($consumedCapacity[$slot] ?? 0), $date);
+                    }
+                    $reason = $reasonsBySlot[$slot];
+                    if ($allowScheduleException && in_array($reason, ['SLOT_LEAD_TIME_VIOLATION', 'SLOT_NO_WINDOW'], true)) {
+                        $reason = (int) ($consumedCapacity[$slot] ?? 0) >= $this->slotCapacities->capacityForSlot($slot) ? 'SLOT_CAPACITY_FULL' : null;
+                    }
+                    if ($reason !== null) {
+                        continue;
+                    }
+                    $candidate->scheduled_at = $scheduled->copy()->utc();
+                    $candidate->syncOriginalAttribute('scheduled_at');
+                    $after = $limitSeconds === 0 ? [] : $limit->snapshot($date->format('Y-m-d'), $store, $candidate, $ignoredId, force: true, context: $context);
+                    try {
+                        $limit->assertNotWorsened($before, $after, false, $limitSeconds);
+                    } catch (ValidationException $exception) {
+                        $exceptionTimes[] = $time;
+                        continue;
+                    }
+                    $available[] = $time;
+                } catch (ValidationException $exception) {
+                    continue;
+                }
+            }
+
+            return ['store_id' => $store->id, 'date' => $date->format('Y-m-d'), 'times' => $available, 'exception_times' => $exceptionTimes];
+        });
+    }
+
+    public function partialFryingAvailability(Order $order, array $data): array
+    {
+        $order->loadMissing(['items.product.allowedFlavors', 'items.product.category', 'items.variant', 'items.partialWithdrawals', 'store', 'user', 'tags']);
+        $plan = $this->resolvePartialWithdrawalAllocationPlan($order, $data, (int) $data['requested_units']);
+        $generateChild = (bool) ($data['generate_child_order'] ?? true);
+        $items = collect($plan)->flatMap(fn (array $allocation) => $generateChild
+            ? $this->buildDerivedWithdrawalLineItems($allocation['item'], $allocation['requested_units'], $allocation['flavor_ids'])
+            : [['product_id' => $allocation['item']->product_id, 'quantity' => $allocation['requested_units'], 'variant_id' => null]])
+            ->map(fn (array $item) => ['product_id' => $item['product_id'], 'quantity' => $item['quantity'], 'variant_id' => $item['variant_id']])->all();
+
+        return $this->fryingAvailability([
+            'store_id' => $data['store_id'],
+            'date' => $data['date'],
+            'items' => $items,
+            'allow_schedule_exception' => $data['allow_schedule_exception'] ?? false,
+            'skip_frying' => ! $generateChild,
+        ]);
     }
 
     public function availabilityHours(array $data): array
@@ -366,10 +497,13 @@ class OrderService
             ]);
         }
 
-        return $this->repository->cancel($order, [
-            'status' => 'canceled',
-            'cancelled_at' => Carbon::now('UTC'),
-        ]);
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($order) {
+            Store::query()->whereKey($order->store_id)->lockForUpdate()->firstOrFail();
+            return $this->repository->cancel($order, [
+                'status' => 'canceled',
+                'cancelled_at' => Carbon::now('UTC'),
+            ]);
+        });
     }
 
     public function paginateForAdmin(array $filters, int $perPage = 20): LengthAwarePaginator
@@ -653,6 +787,9 @@ class OrderService
         }
 
         $updatedOrder = \Illuminate\Support\Facades\DB::transaction(function () use ($order, $newStatus) {
+            if ($order->store_id !== null && $order->scheduled_at !== null) {
+                Store::query()->whereKey($order->store_id)->lockForUpdate()->firstOrFail();
+            }
             // If the new status consumes capacity and the old one didn't, we must check capacity.
             $consumingStatuses = PlanningSlotCapacityService::CAPACITY_CONSUMING_STATUSES;
             $willConsume = in_array($newStatus, $consumingStatuses, true);
@@ -782,6 +919,23 @@ class OrderService
         }
 
         return \Illuminate\Support\Facades\DB::transaction(function () use ($order, $data, $orderSettings, $pickupSchedule, $scheduled, $store, $allowScheduleException, $allowPreparationOverflow) {
+            $limit = app(FryingAdvanceLimitService::class);
+            $oldStore = $order->store;
+            $oldDate = $order->pickupDateForDisplay($orderSettings['timezone']);
+            $newDate = $scheduled?->copy()->timezone($orderSettings['timezone'])->format('Y-m-d');
+            $storeIds = array_values(array_unique([(int) $oldStore->id, (int) $store->id]));
+            sort($storeIds);
+            Store::query()->whereIn('id', $storeIds)->orderBy('id')->lockForUpdate()->get();
+            $currentOrder = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $currentOrder->load('items');
+            $originalItems = $order->items->sortBy('id')->map(fn (OrderItem $item) => $item->getAttributes())->values()->all();
+            $currentItems = $currentOrder->items->sortBy('id')->map(fn (OrderItem $item) => $item->getAttributes())->values()->all();
+            if ($currentOrder->getAttributes() !== $order->getAttributes() || $currentItems !== $originalItems) {
+                throw ValidationException::withMessages(['scheduled_at' => 'A encomenda foi alterada entretanto. Atualize os dados e tente novamente.']);
+            }
+            $beforeFrying = $newDate === null ? [] : $limit->snapshot($newDate, $store);
+            $oldBeforeFrying = $oldDate === null || ($oldDate === $newDate && $oldStore->id === $store->id)
+                ? null : $limit->snapshot($oldDate, $oldStore);
             $slot = null;
 
             if ($scheduled !== null) {
@@ -857,6 +1011,13 @@ class OrderService
                 $this->preparationCapacities->releaseOrder($updatedOrder);
             }
 
+            if ($newDate !== null) {
+                $limit->assertNotWorsened($beforeFrying, $limit->snapshot($newDate, $store), $allowPreparationOverflow);
+            }
+            if ($oldBeforeFrying !== null) {
+                $limit->assertNotWorsened($oldBeforeFrying, $limit->snapshot($oldDate, $oldStore), $allowPreparationOverflow);
+            }
+
             return $updatedOrder->fresh(['items.variant', 'store', 'user', 'history.user', 'tags', 'preparationAllocations.preparationSlot']);
         });
     }
@@ -920,6 +1081,14 @@ class OrderService
         );
 
         return \Illuminate\Support\Facades\DB::transaction(function () use ($data, $order, $store, $requestedUnits, $scheduled, $slot, $allocationPlan, $allowPreparationOverflow, $orderSettings) {
+            Store::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+            Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $order->refresh()->load(['items.product.allowedFlavors', 'items.variant', 'items.partialWithdrawals', 'store', 'user', 'tags']);
+            $allocationPlan = $this->resolvePartialWithdrawalAllocationPlan($order, $data, $requestedUnits);
+            $this->assertSlotAvailableForSchedule($store, $scheduled, $slot, $orderSettings, null, $this->shouldAllowScheduleExceptionForActor(Auth::user(), $data));
+            $limit = app(FryingAdvanceLimitService::class);
+            $date = $scheduled->copy()->timezone($orderSettings['timezone'])->format('Y-m-d');
+            $beforeFrying = $limit->snapshot($date, $store);
             $withdrawals = [];
 
             foreach ($allocationPlan as $allocation) {
@@ -968,6 +1137,7 @@ class OrderService
                 }
 
                 $this->preparationCapacities->allocateOrder($generatedOrder, $allowPreparationOverflow);
+                $limit->assertNotWorsened($beforeFrying, $limit->snapshot($date, $store), $allowPreparationOverflow);
                 $generatedOrder = $generatedOrder->fresh(['items.variant', 'store', 'user', 'tags', 'preparationAllocations.preparationSlot']);
             }
 

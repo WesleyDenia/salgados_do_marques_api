@@ -11,6 +11,7 @@ use App\Http\Resources\OrderResource;
 use App\Models\Flavor;
 use App\Models\Order;
 use App\Services\OrderService;
+use Illuminate\Http\Request;
 
 class OrderAdminController extends Controller
 {
@@ -151,5 +152,21 @@ class OrderAdminController extends Controller
                 'parent_order' => (new OrderResource($result['parent_order']))->resolve($request),
             ],
         ]);
+    }
+
+    public function partialWithdrawalAvailability(Request $request, Order $order)
+    {
+        $data = $request->validate([
+            'store_id' => ['required', 'integer', 'exists:stores,id'],
+            'date' => ['required', 'date_format:Y-m-d'],
+            'parent_order_item_id' => ['required', 'integer', 'exists:order_items,id'],
+            'requested_units' => ['required', 'integer', 'min:1'],
+            'flavor_ids' => ['nullable', 'array'],
+            'flavor_ids.*' => ['integer', 'exists:flavors,id'],
+            'allow_schedule_exception' => ['sometimes', 'boolean'],
+            'generate_child_order' => ['sometimes', 'boolean'],
+        ]);
+
+        return response()->json(['data' => $this->service->partialFryingAvailability($order, $data)]);
     }
 }

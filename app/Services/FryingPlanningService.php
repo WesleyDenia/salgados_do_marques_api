@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
-use App\Models\OperationalPreparationSlot;
 use App\Models\Flavor;
+use App\Models\OperationalPreparationSlot;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\ProductPreparationSetting;
@@ -33,7 +33,7 @@ class FryingPlanningService
      *
      * @return array<string, mixed>
      */
-    public function forDateAndStore(string $date, Store $store): array
+    public function forDateAndStore(string $date, Store $store, ?Order $candidate = null, ?int $ignoredOrderId = null, ?array $context = null): array
     {
         $timezone = (string) $this->settings->get('ORDER_TIMEZONE', $this->settings->get('order_timezone', 'Europe/Lisbon'));
         $packagingTimeSeconds = $this->packagingTimeSeconds();
@@ -41,9 +41,10 @@ class FryingPlanningService
         $dayStart = Carbon::createFromFormat('Y-m-d', $date, $timezone)->startOfDay();
         $dayEnd = $dayStart->copy()->endOfDay();
 
-        $orders = Order::query()
+        $orders = $context === null ? Order::query()
             ->with(['items.variant', 'store', 'user'])
             ->where('store_id', $store->id)
+            ->when($ignoredOrderId !== null, fn ($query) => $query->whereKeyNot($ignoredOrderId))
             ->whereIn('status', self::PLANNABLE_STATUSES)
             ->where(function ($query) use ($date, $dayStart, $dayEnd): void {
                 $query->where('pickup_date', $date)
@@ -53,10 +54,13 @@ class FryingPlanningService
             })
             ->orderBy('scheduled_at')
             ->orderBy('id')
-            ->get();
-        $flavorNamesById = $this->flavorNamesById($orders);
+            ->get() : $context['orders']->filter(fn (Order $order) => $ignoredOrderId === null || (int) $order->id !== $ignoredOrderId)->values();
+        if ($candidate !== null) {
+            $orders->push($candidate);
+        }
+        $flavorNamesById = $context['flavor_names'] ?? $this->flavorNamesById($orders);
 
-        $preparationSlots = OperationalPreparationSlot::query()
+        $preparationSlots = $context['slots'] ?? OperationalPreparationSlot::query()
             ->with('productSettings.slot')
             ->where('active', true)
             ->where(function ($query) use ($store): void {
@@ -214,6 +218,23 @@ class FryingPlanningService
         ];
     }
 
+    /** Load a consistent request-local projection for repeated simulations. */
+    public function simulationContext(string $date, Store $store): array
+    {
+        $timezone = (string) $this->settings->get('ORDER_TIMEZONE', $this->settings->get('order_timezone', 'Europe/Lisbon'));
+        $start = Carbon::createFromFormat('Y-m-d', $date, $timezone)->startOfDay();
+        $end = $start->copy()->endOfDay();
+        $orders = Order::query()->with(['items.variant', 'store', 'user'])
+            ->where('store_id', $store->id)->whereIn('status', self::PLANNABLE_STATUSES)
+            ->where(fn ($query) => $query->where('pickup_date', $date)->orWhere(fn ($legacy) => $legacy->whereNull('pickup_date')->whereBetween('scheduled_at', [$start->copy()->utc(), $end->copy()->utc()])))
+            ->orderBy('scheduled_at')->orderBy('id')->get();
+        $slots = OperationalPreparationSlot::query()->with('productSettings.slot')->where('active', true)
+            ->where(fn ($query) => $query->where('store_id', $store->id)->orWhereNull('store_id'))
+            ->orderBy('display_order')->orderBy('id')->get();
+
+        return ['orders' => $orders, 'slots' => $slots, 'flavor_names' => $this->flavorNamesById($orders)];
+    }
+
     /**
      * Chooses the cuba whose free cursor is latest. This packs work as late as
      * possible while preserving earlier time for orders that still need it.
@@ -252,7 +273,7 @@ class FryingPlanningService
     }
 
     /**
-     * @param Collection<int, Order> $orders
+     * @param  Collection<int, Order>  $orders
      * @return array<int, string>
      */
     private function flavorNamesById(Collection $orders): array
@@ -277,7 +298,7 @@ class FryingPlanningService
     }
 
     /**
-     * @param array<int, string> $flavorNamesById
+     * @param  array<int, string>  $flavorNamesById
      * @return array<int, string>
      */
     private function flavorNamesFor(OrderItem $item, array $flavorNamesById): array

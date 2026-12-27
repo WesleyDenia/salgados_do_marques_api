@@ -67,6 +67,7 @@ Route::prefix('v1')->group(function () {
         Route::get('orders/availability/hours', [OrderController::class, 'availabilityHours']);
         Route::get('orders/availability/minutes', [OrderController::class, 'availabilityMinutes']);
         Route::get('orders/availability/slots', [OrderController::class, 'availabilitySlots']);
+        Route::post('orders/availability/frying', [OrderController::class, 'fryingAvailability']);
         Route::get('orders/customers/search', CustomerSearchController::class)
             ->middleware('can:orders.create');
         Route::get('admin/customers', [CustomerAdminController::class, 'index'])
@@ -98,6 +99,7 @@ Route::prefix('v1')->group(function () {
             Route::get('admin/orders/period', [OrderAdminController::class, 'period']);
             Route::get('admin/frying-planning', [AdminFryingPlanningController::class, 'show']);
             Route::post('admin/frying-planning/alarms', [AdminFryingPlanningController::class, 'registerAlarms']);
+            Route::post('admin/frying-planning/reprocess', [AdminFryingPlanningController::class, 'reprocess']);
         });
 
         Route::patch('admin/orders/{order}/status', [OrderAdminController::class, 'updateStatus'])
@@ -129,6 +131,7 @@ Route::prefix('v1')->group(function () {
             Route::patch('admin/orders/{order}', [OrderAdminController::class, 'update']);
             Route::post('admin/orders/{order}/whatsapp-message', [OrderAdminController::class, 'resendWhatsAppMessage']);
             Route::post('admin/orders/{order}/partial-withdrawals', [OrderAdminController::class, 'storePartialWithdrawal']);
+            Route::post('admin/orders/{order}/partial-withdrawals/availability', [OrderAdminController::class, 'partialWithdrawalAvailability']);
 
             Route::get('admin/users', [UserAdminController::class, 'index']);
             Route::get('admin/users/{user}', [UserAdminController::class, 'show']);

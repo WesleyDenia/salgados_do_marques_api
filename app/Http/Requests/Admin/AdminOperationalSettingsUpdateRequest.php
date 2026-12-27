@@ -38,6 +38,8 @@ class AdminOperationalSettingsUpdateRequest extends FormRequest
             'ORDER_MINIMUM_MINUTES' => ['sometimes', 'required', 'integer', 'min:0'],
             'ORDER_CANCEL_MINUTES' => ['sometimes', 'required', 'integer', 'min:0'],
             'ORDER_SCHEDULING_WINDOW_DAYS' => ['sometimes', 'required', 'integer', 'min:1'],
+            'FRYING_MAX_ADVANCE_MINUTES' => ['sometimes', 'required', 'integer', 'min:0', 'max:10080'],
+            'allow_frying_limit_exception' => ['sometimes', 'boolean'],
             'ORDER_SLOT_MODE' => ['sometimes', 'required', 'string', Rule::in(['periodo', 'horario'])],
             'WHATSAPP_ORDER_TO' => ['sometimes', 'nullable', 'string', 'regex:'.self::WHATSAPP_RECIPIENT_REGEX],
         ];

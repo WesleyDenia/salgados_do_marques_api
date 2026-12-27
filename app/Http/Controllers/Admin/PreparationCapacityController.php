@@ -9,13 +9,14 @@ use App\Models\OperationalPreparationSlot;
 use App\Models\Product;
 use App\Models\Store;
 use App\Services\PreparationCapacityService;
+use App\Services\FryingAdvanceLimitService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class PreparationCapacityController extends Controller
 {
-    public function __construct(protected PreparationCapacityService $service)
+    public function __construct(protected PreparationCapacityService $service, protected FryingAdvanceLimitService $limit)
     {
     }
 
@@ -51,12 +52,12 @@ class PreparationCapacityController extends Controller
     public function storeSlot(PreparationSlotStoreRequest $request): RedirectResponse
     {
         $data = $request->validated();
-        $this->service->createSlot(
+        $this->limit->guardConfiguration([(int) $data['store_id']], fn () => $this->service->createSlot(
             (int) $data['store_id'],
             (string) $data['name'],
             isset($data['clone_from_slot_id']) ? (int) $data['clone_from_slot_id'] : null,
             array_key_exists('heating_minutes', $data) ? (int) ceil(((float) $data['heating_minutes']) * 60) : null,
-        );
+        ), (bool) ($data['allow_frying_limit_exception'] ?? false));
 
         return redirect()
             ->route('admin.preparation-capacity.index', ['store_id' => $data['store_id']])
@@ -74,12 +75,12 @@ class PreparationCapacityController extends Controller
             ->firstOrFail();
 
         $seconds = (int) ceil(((float) $data['preparation_minutes']) * 60);
-        $this->service->saveProductTime(
+        $this->limit->guardConfiguration([(int) $data['store_id']], fn () => $this->service->saveProductTime(
             $slot,
             (int) $data['product_id'],
             (int) $data['batch_size'],
             $seconds,
-        );
+        ), (bool) ($data['allow_frying_limit_exception'] ?? false));
 
         return redirect()
             ->route('admin.preparation-capacity.index', ['store_id' => $data['store_id']])

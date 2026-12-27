@@ -2,14 +2,15 @@
 
 namespace Tests\Unit;
 
+use App\Jobs\SendOrderPlacedWhatsAppJob;
 use App\Models\Order;
 use App\Models\WhatsAppQueueItem;
 use App\Repositories\OrderRepository;
 use App\Repositories\ProductRepository;
-use App\Jobs\SendOrderPlacedWhatsAppJob;
 use App\Services\AdminFlavorService;
-use App\Services\OrderService;
+use App\Services\CustomerDirectoryService;
 use App\Services\Notifications\WhatsAppMessageFormatter;
+use App\Services\OrderService;
 use App\Services\PlanningSlotCapacityService;
 use App\Services\PreparationCapacityService;
 use App\Services\SettingService;
@@ -34,6 +35,7 @@ class OrderServiceTest extends TestCase
             Mockery::mock(StoreService::class),
             Mockery::mock(WhatsAppMessageFormatter::class),
             Mockery::mock(WhatsAppQueueService::class),
+            Mockery::mock(CustomerDirectoryService::class),
         );
     }
 
@@ -59,7 +61,7 @@ class OrderServiceTest extends TestCase
             ->once()
             ->with($order, Mockery::on(function (array $payload): bool {
                 return ($payload['status'] ?? null) === 'accepted'
-                    && !array_key_exists('cancelled_at', $payload);
+                    && ! array_key_exists('cancelled_at', $payload);
             }), Mockery::on(function (?array $history): bool {
                 return is_array($history)
                     && ($history['action'] ?? null) === 'status_changed'
@@ -104,6 +106,7 @@ class OrderServiceTest extends TestCase
             $stores,
             Mockery::mock(WhatsAppMessageFormatter::class),
             Mockery::mock(WhatsAppQueueService::class),
+            Mockery::mock(CustomerDirectoryService::class),
         );
 
         $this->assertSame([
@@ -139,6 +142,7 @@ class OrderServiceTest extends TestCase
             $stores,
             $messages,
             $queue,
+            Mockery::mock(CustomerDirectoryService::class),
         ])->makePartial();
 
         $service->shouldReceive('orderSettings')->andReturn([
@@ -155,14 +159,14 @@ class OrderServiceTest extends TestCase
             ->with([])
             ->andReturn([]);
 
-        $user = new \App\Models\User();
+        $user = new \App\Models\User;
         $user->id = 10;
         $user->name = 'Joao';
         $user->email = 'joao@example.com';
         $user->phone = '351911928481';
         $store = new \App\Models\Store(['id' => 20, 'name' => 'Loja', 'accepts_orders' => true]);
         $product = new \App\Models\Product(['id' => 30, 'name' => 'Coxinha', 'price' => 2.50]);
-        $product->setRelation('allowedFlavors', new \Illuminate\Database\Eloquent\Collection());
+        $product->setRelation('allowedFlavors', new \Illuminate\Database\Eloquent\Collection);
         $stores->shouldReceive('findById')->once()->with(20)->andReturn($store);
         $stores->shouldNotReceive('validateScheduledPickup');
         $products->shouldReceive('findActiveForOrder')
@@ -170,7 +174,7 @@ class OrderServiceTest extends TestCase
             ->andReturn(new \Illuminate\Database\Eloquent\Collection([30 => $product]));
         $products->shouldReceive('findActiveVariantsForOrder')
             ->once()
-            ->andReturn(new \Illuminate\Database\Eloquent\Collection());
+            ->andReturn(new \Illuminate\Database\Eloquent\Collection);
 
         $createdOrder = Mockery::mock(Order::class)->makePartial();
         $createdOrder->id = 99;
@@ -207,20 +211,15 @@ class OrderServiceTest extends TestCase
 
         $messages->shouldReceive('orderPlacedSnapshot')
             ->once()
-            ->with(
-                'Joao',
-                '351911928481',
-                null,
-                Mockery::type('array'),
-                Mockery::type('array'),
-                Mockery::type('float'),
-                'Loja',
-                null,
-                0.0,
-                null,
-                null,
-                null,
-            )
+            ->withArgs(fn (...$args): bool => count($args) === 14
+                && $args[0] === 'Joao'
+                && $args[1] === '351911928481'
+                && $args[2] === null
+                && count($args[3]) === 1
+                && $args[4] === []
+                && $args[6] === 'Loja'
+                && $args[12] === null
+                && $args[13] === null)
             ->andReturn("Nome: Joao\nTel: 351911928481\nData/Hora: 15/01/2026 12:30\nPedido:\n2x Coxinha");
 
         $queueItem = new WhatsAppQueueItem(['id' => 555]);
@@ -272,6 +271,7 @@ class OrderServiceTest extends TestCase
             $stores,
             $messages,
             $queue,
+            Mockery::mock(CustomerDirectoryService::class),
         ])->makePartial();
 
         $service->shouldReceive('orderSettings')->andReturn([
@@ -283,7 +283,7 @@ class OrderServiceTest extends TestCase
             'scheduling_window_days' => 15,
         ]);
 
-        $user = new \App\Models\User();
+        $user = new \App\Models\User;
         $user->id = 10;
         $user->role = 'atendimento';
         $user->name = 'Joao';
@@ -291,7 +291,7 @@ class OrderServiceTest extends TestCase
         $user->phone = null;
         $store = new \App\Models\Store(['id' => 20, 'name' => 'Loja', 'accepts_orders' => true]);
         $product = new \App\Models\Product(['id' => 30, 'name' => 'Coxinha', 'price' => 2.50]);
-        $product->setRelation('allowedFlavors', new \Illuminate\Database\Eloquent\Collection());
+        $product->setRelation('allowedFlavors', new \Illuminate\Database\Eloquent\Collection);
 
         $stores->shouldReceive('findById')->once()->with(20)->andReturn($store);
         $stores->shouldNotReceive('validateScheduledPickup');
@@ -300,7 +300,7 @@ class OrderServiceTest extends TestCase
             ->andReturn(new \Illuminate\Database\Eloquent\Collection([30 => $product]));
         $products->shouldReceive('findActiveVariantsForOrder')
             ->once()
-            ->andReturn(new \Illuminate\Database\Eloquent\Collection());
+            ->andReturn(new \Illuminate\Database\Eloquent\Collection);
 
         $createdOrder = Mockery::mock(Order::class)->makePartial();
         $createdOrder->id = 100;

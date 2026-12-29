@@ -18,7 +18,7 @@ class OrderStatusUpdateRequest extends FormRequest
             'status' => [
                 'required',
                 'string',
-                Rule::in(['placed', 'accepted', 'rejected', 'ready', 'done', 'canceled']),
+                Rule::in(['placed', 'accepted', 'rejected', 'ready', 'preparing', 'done', 'canceled']),
             ],
         ];
     }

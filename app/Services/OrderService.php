@@ -32,6 +32,7 @@ class OrderService
         'accepted' => 'Aceito',
         'rejected' => 'Rejeitado',
         'ready' => 'Pronto',
+        'preparing' => 'Em preparação',
         'done' => 'Concluído',
         'canceled' => 'Cancelado',
     ];
@@ -40,7 +41,8 @@ class OrderService
         'placed' => ['accepted', 'rejected', 'canceled'],
         'accepted' => ['ready', 'canceled'],
         'rejected' => [],
-        'ready' => ['done'],
+        'ready' => ['preparing', 'done'],
+        'preparing' => ['done'],
         'done' => [],
         'canceled' => [],
     ];

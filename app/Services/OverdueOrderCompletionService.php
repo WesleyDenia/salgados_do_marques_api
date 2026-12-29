@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Log;
 
 class OverdueOrderCompletionService
 {
-    private const COMPLETABLE_STATUSES = ['placed', 'accepted', 'ready'];
+    private const COMPLETABLE_STATUSES = ['placed', 'accepted', 'ready', 'preparing'];
 
     public function __construct(
         protected OrderRepository $orders,

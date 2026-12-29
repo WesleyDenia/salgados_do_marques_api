@@ -83,7 +83,7 @@ class FryingAdvanceLimitService
             }
             $timezone = (string) $this->settings->get('ORDER_TIMEZONE', 'Europe/Lisbon');
             $today = now($timezone)->startOfDay();
-            $orders = Order::query()->whereIn('store_id', $storeIds)->whereIn('status', ['placed', 'accepted', 'ready'])
+            $orders = Order::query()->whereIn('store_id', $storeIds)->whereIn('status', ['placed', 'accepted', 'ready', 'preparing'])
                 ->where(fn ($query) => $query->whereDate('pickup_date', '>=', $today->format('Y-m-d'))
                     ->orWhere(fn ($legacy) => $legacy->whereNull('pickup_date')->where('scheduled_at', '>=', $today->copy()->utc())))
                 ->get();

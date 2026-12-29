@@ -55,6 +55,23 @@ class OverdueOrderCompletionTest extends TestCase
         ]);
     }
 
+    public function test_it_completes_overdue_orders_in_preparation(): void
+    {
+        $order = Order::create([
+            'store_id' => $this->createStore()->id,
+            'status' => 'preparing',
+            'scheduled_at' => Carbon::parse('2026-07-23 18:00:00', 'Europe/Lisbon')->utc(),
+            'total' => 12.50,
+        ]);
+
+        $result = app(OverdueOrderCompletionService::class)->completeOverdueOrders(
+            Carbon::parse('2026-07-24 01:00:00', 'Europe/Lisbon')
+        );
+
+        $this->assertSame(1, $result['completed']);
+        $this->assertSame('done', $order->fresh()->status);
+    }
+
     public function test_it_does_not_overwrite_terminal_orders(): void
     {
         $customer = User::factory()->create();

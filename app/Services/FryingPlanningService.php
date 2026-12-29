@@ -14,7 +14,7 @@ use Illuminate\Support\Collection;
 
 class FryingPlanningService
 {
-    private const PLANNABLE_STATUSES = ['placed', 'accepted', 'ready'];
+    private const PLANNABLE_STATUSES = ['placed', 'accepted', 'ready', 'preparing'];
 
     private const PACKAGING_TIME_SETTING_KEY = 'FRYING_PACKAGING_MINUTES';
 

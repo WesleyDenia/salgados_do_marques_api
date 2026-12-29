@@ -76,6 +76,27 @@ class OrderReadyWhatsAppNotificationTest extends TestCase
         });
     }
 
+    public function test_order_can_move_from_ready_to_preparing_and_then_done(): void
+    {
+        $store = $this->storeWithReadyMessage();
+        $order = $this->acceptedOrder($store, now('Europe/Lisbon')->addHour());
+        $order->update(['status' => 'ready']);
+        Sanctum::actingAs(User::factory()->create(['role' => 'operacional']));
+
+        $this->patchJson("/api/v1/admin/orders/{$order->id}/status", ['status' => 'preparing'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'preparing');
+
+        $this->assertDatabaseHas('order_histories', [
+            'order_id' => $order->id,
+            'action' => 'status_changed',
+        ]);
+
+        $this->patchJson("/api/v1/admin/orders/{$order->id}/status", ['status' => 'done'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'done');
+    }
+
     protected function storeWithReadyMessage(): Store
     {
         return Store::create([

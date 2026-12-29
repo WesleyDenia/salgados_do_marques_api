@@ -64,7 +64,7 @@ class PlanningSlotCapacityService
      *
      * @var array<int, string>
      */
-    public const CAPACITY_CONSUMING_STATUSES = ['placed', 'accepted', 'ready'];
+    public const CAPACITY_CONSUMING_STATUSES = ['placed', 'accepted', 'ready', 'preparing'];
 
     /**
      * Window threshold to return 'limitado' state.

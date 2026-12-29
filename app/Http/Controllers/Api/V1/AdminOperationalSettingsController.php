@@ -78,7 +78,7 @@ class AdminOperationalSettingsController extends Controller
                 if ($newLimit > 0 && ($oldLimit === 0 || $newLimit < $oldLimit) && ! $allowFryingException) {
                     $timezone = (string) $this->settingService->get('ORDER_TIMEZONE', 'Europe/Lisbon');
                     $today = now($timezone)->startOfDay();
-                    $orders = Order::query()->with('store')->whereIn('status', ['placed', 'accepted', 'ready'])
+                    $orders = Order::query()->with('store')->whereIn('status', ['placed', 'accepted', 'ready', 'preparing'])
                         ->where(fn ($query) => $query->whereDate('pickup_date', '>=', $today->format('Y-m-d'))
                             ->orWhere(fn ($legacy) => $legacy->whereNull('pickup_date')->where('scheduled_at', '>=', $today->copy()->utc())))
                         ->get();

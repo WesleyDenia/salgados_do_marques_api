@@ -137,6 +137,7 @@
       'accepted' => 'Aceito',
       'rejected' => 'Rejeitado',
       'ready' => 'Pronto',
+      'preparing' => 'Em preparação',
       'done' => 'Concluído',
       'canceled' => 'Cancelado',
     ];
@@ -439,7 +440,7 @@
                 </td>
                 <td>
                   <span class="stack-table-label">Status</span>
-                  <span class="badge {{ in_array($order->status, ['done', 'accepted', 'ready'], true) ? 'badge-success' : 'badge-muted' }}">
+                  <span class="badge {{ in_array($order->status, ['done', 'accepted', 'ready', 'preparing'], true) ? 'badge-success' : 'badge-muted' }}">
                     {{ $orderStatusLabels[$order->status] ?? $order->status }}
                   </span>
                 </td>
